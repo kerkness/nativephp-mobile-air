@@ -856,6 +856,8 @@ class NativeRouter
                 $component->setLayout($resolved['layout']);
             }
 
+            $this->preloadTabRoot($uri, $component);
+
             // The launch screen has always been recorded by its path, and the
             // shells look its tab up by that. Keep it that way.
             $this->stack[] = [
@@ -877,6 +879,30 @@ class NativeRouter
         } finally {
             nativephp_element_shutdown();
         }
+    }
+
+    /**
+     * A cold start straight into a screen below a tab's first screen (a
+     * notification's or a link's lot under My Bids) gets the tab's first
+     * screen beneath it, as a push into another tab does (switchTabs), so
+     * Back and the tab lead to the list instead of the screen being the
+     * tab's only one. Not when hot reload has already put the stack back
+     * (preloadStack), nor for a tab's own URL or a screen outside the tabs.
+     */
+    protected function preloadTabRoot(string $uri, NativeComponent $screen): void
+    {
+        if ($this->stack !== [] || $uri === '') {
+            return;
+        }
+
+        $tab = $this->tabOf($uri, $screen);
+
+        if ($tab === null || static::pathOf($tab) === static::pathOf($uri)) {
+            return;
+        }
+
+        static::debugLog("start: $tab beneath $uri");
+        $this->preloadStack([['uri' => $tab]]);
     }
 
     /**
