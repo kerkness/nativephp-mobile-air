@@ -398,16 +398,49 @@ struct NativeRootTabsRenderer: View {
                 let searchTab = tabs[searchIdx]
                 let searchLabel = searchTab.props.getString("label", default: "Search")
                 let searchIcon = searchTab.props.getString("icon", default: "magnifyingglass")
+                // A search tab with a URL (`Tab::search(url:)`) has its own
+                // navigation stack, as the other tabs do: the search list is
+                // its first screen, and the screens under its URL push over
+                // it, Back returning to the search (Apple's App Store and
+                // Music). Without one, results open in the tab owning them.
+                let searchRootUri = searchTab.props.getString("url", default: "")
                 Tab(searchLabel, nativeIcon: searchIcon, value: searchId, role: .search) {
                     SearchTabContainer(
                         placeholder: searchPlaceholder,
-                        itemNodes: searchItemNodes,
                         mode: searchMode,
                         onQueryCallbackId: searchOnQueryCb,
                         onSubmitCallbackId: searchOnSubmitCb,
-                        answeredQuery: searchAnsweredQuery,
                         debounceMs: searchDebounceMs
-                    )
+                    ) { query in
+                        let results = NativeSearchTabRoot(query: query, answeredQuery: searchAnsweredQuery, itemNodes: searchItemNodes, mode: searchMode)
+                            // The search tab is declared as a sibling of the `ForEach`,
+                            // so its list never passes through `PerTabContent`'s level
+                            // views and needs the window background applied here. Inside
+                            // the NavigationStack, matching the other renderers: outside
+                            // it, the stack's own container would cover the paint.
+                            .modifier(WindowBackgroundModifier())
+                        if searchRootUri.isEmpty {
+                            NavigationStack { results }
+                        } else {
+                            PerTabContent(
+                                coordinator: tabBag.coordinator(forIdx: searchIdx, rootUri: searchRootUri),
+                                hasNavBar: true,
+                                fallbackTitle: "",
+                                fallbackDisplayMode: "inline",
+                                fallbackShowBack: false,
+                                fallbackTextArgb: navTextArgb,
+                                fallbackBgArgb: navBgArgb,
+                                edgeBlur: edgeBlur,
+                                isSelected: searchId == selection,
+                                onPushVisibilityChange: { hidden in
+                                    if customPresentationHiddenForPush != hidden {
+                                        customPresentationHiddenForPush = hidden
+                                    }
+                                },
+                                rootOverride: AnyView(results)
+                            )
+                        }
+                    }
                     .modifier(SystemTabBarSuppressionModifier(
                         suppressed: customPresenter != nil
                     ))
@@ -477,7 +510,7 @@ struct NativeRootTabsRenderer: View {
                 selection = newId
             }
         }
-        .onChange(of: currentUri) { _ in
+        .onChange(of: currentUri) { newUri in
             // A navigation changed the active URI (e.g. the user tapped
             // a search result, which `navigate`s to its route). If we're
             // parked on the search-role tab, move selection to the
@@ -491,9 +524,17 @@ struct NativeRootTabsRenderer: View {
             // changes, so that handler never fires — and the user is
             // stranded on the search tab, which now shows an empty
             // result set because the new publish carries no search items.
+            //
+            // The owning tab is worked out again from the new URI: this
+            // closure's `owningId` can be the previous body's, and with a
+            // search tab that owns URIs (`Tab::search(url:)`) that stale
+            // value sent the selection straight back to the tab the user
+            // left, closing the search as it opened.
             guard let searchId = searchTabIdString else { return }
-            if selection == searchId, owningId != searchId {
-                selection = owningId
+            let newOwningId = owningTabIndex(for: newUri, tabs: tabs)
+                .map { tabs[$0].props.getString("id", default: "") } ?? owningId
+            if selection == searchId, newOwningId != searchId {
+                selection = newOwningId
             }
         }
         .onChange(of: selection) { newId in
@@ -502,12 +543,13 @@ struct NativeRootTabsRenderer: View {
     }
 
     /// The shown tab tapped again: its pushed screens go, as on iOS's
-    /// own tab bars. The search tab and a tab with no URL keep theirs.
+    /// own tab bars. A tab with no URL (the search tab without one) has
+    /// none.
     private func popToRoot(tabId: String, tabs: [NativeUINode]) {
         guard let idx = tabs.firstIndex(where: { $0.props.getString("id", default: "") == tabId }) else { return }
         let tab = tabs[idx]
         let rootUri = tab.props.getString("url", default: "")
-        guard !rootUri.isEmpty, !tab.props.getBool("search") else { return }
+        guard !rootUri.isEmpty else { return }
         tabBag.coordinator(forIdx: idx, rootUri: rootUri).popToRoot()
     }
 
@@ -535,7 +577,7 @@ struct NativeRootTabsRenderer: View {
         let url = tab.props.getString("url", default: "")
         let isSearch = tab.props.getBool("search")
         if tab.onPress != 0 {
-            if !url.isEmpty && !isSearch {
+            if !url.isEmpty {
                 if let previous = pendingTabId, previous != newId {
                     supersededTabIds.insert(previous)
                 }
@@ -620,6 +662,9 @@ private struct PerTabContent: View {
     let edgeBlur: String
     let isSelected: Bool
     let onPushVisibilityChange: (Bool) -> Void
+    /// Shown as the tab's first screen instead of its PHP tree: the
+    /// search list, for a search tab with a URL.
+    var rootOverride: AnyView? = nil
 
     var body: some View {
         if hasNavBar {
@@ -627,7 +672,7 @@ private struct PerTabContent: View {
                 // Each level names itself to the morph store (`heroScreen`),
                 // scoped by tab so two tabs can't collide. See
                 // `HeroFlightStore`.
-                levelView(uri: coordinator.rootLevelUri, isRoot: true)
+                rootLevel
                     .environment(\.heroScreen, HeroFlightStore.screenId(
                         stack: coordinator.rootUri, uri: coordinator.rootLevelUri
                     ))
@@ -651,6 +696,15 @@ private struct PerTabContent: View {
             levelContent(for: coordinator.rootNodeCache[coordinator.rootLevelUri])
                 .onAppear { reportPushVisibility(path: []) }
                 .onChange(of: isSelected) { _ in reportPushVisibility(path: []) }
+        }
+    }
+
+    @ViewBuilder
+    private var rootLevel: some View {
+        if let rootOverride {
+            rootOverride
+        } else {
+            levelView(uri: coordinator.rootLevelUri, isRoot: true)
         }
     }
 
@@ -1645,28 +1699,21 @@ struct SearchableNavBarModifier: ViewModifier {
 /// locally inside `NativeSearchTabRoot`. Submitting the field (the
 /// keyboard's Search key) sends its text to PHP's `onSearchSubmit` as a
 /// SUBMIT event, when the screen defines one.
-private struct SearchTabContainer: View {
+private struct SearchTabContainer<Content: View>: View {
     let placeholder: String
-    let itemNodes: [NativeUINode]
     let mode: String
     let onQueryCallbackId: Int
     let onSubmitCallbackId: Int
-    let answeredQuery: String?
     let debounceMs: Int
+    /// The tab's NavigationStack, given the query: the results alone, or
+    /// a search tab's own stack with the results as its first screen.
+    @ViewBuilder let content: (String) -> Content
 
     @State private var query: String = ""
     @State private var debounceTask: Task<Void, Never>? = nil
 
     var body: some View {
-        NavigationStack {
-            NativeSearchTabRoot(query: query, answeredQuery: answeredQuery, itemNodes: itemNodes, mode: mode)
-                // The search tab is declared as a sibling of the `ForEach`,
-                // so it never passes through `PerTabContent` and needs the
-                // window background applied here. Inside the NavigationStack,
-                // matching the other renderers: outside it, the stack's own
-                // container would cover the paint.
-                .modifier(WindowBackgroundModifier())
-        }
+        content(query)
         .searchable(text: $query, prompt: placeholder.isEmpty ? "Search" : placeholder)
         .onSubmit(of: .search) {
             guard onSubmitCallbackId != 0 else { return }

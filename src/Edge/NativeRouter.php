@@ -1313,7 +1313,8 @@ class NativeRouter
         foreach ($tabs as $tab) {
             $tabUrl = $tab->getUrl();
 
-            if ($tabUrl === '' || $tab->isSearchTab()) {
+            // A search tab with a URL owns its routes as any tab does.
+            if ($tabUrl === '') {
                 continue;
             }
 

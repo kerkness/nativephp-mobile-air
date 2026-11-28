@@ -124,15 +124,25 @@ class Tab
 
     /**
      * Dedicated factory for the iOS 26 search-role tab (floating Liquid
-     * Glass capsule). Has no URL — the search experience is an iOS-side
+     * Glass capsule). Without a URL, the search experience is an iOS-side
      * overlay driven by the active screen's `searchItems()` and/or
-     * `onSearchQuery()` methods.
+     * `onSearchQuery()` methods, and a result opens in the tab that owns
+     * its route.
+     *
+     * With a `url`, the search tab is a tab like the others, as Apple's
+     * own apps have it (App Store, Music): tapping it opens the url's
+     * screen, which answers `searchItems()` / `onSearchQuery()`, and the
+     * screens a result opens under the url (`/search/…`) push onto the
+     * search tab's own navigation stack, Back returning to the search.
+     * The search list stays the tab's first screen; the url's screen
+     * draws nothing of its own there.
      *
      * Usage:
      *
      *     Tab::search('Search', icon: 'search',
      *         placeholder: 'Search articles, songs, people…',
      *         debounceMs: 200,
+     *         url: '/search',
      *     )
      */
     public static function search(
@@ -142,11 +152,12 @@ class Tab
         int $debounceMs = 250,
         IosSymbol|string|null $ios = null,
         AndroidSymbol|string|null $android = null,
+        ?string $url = null,
     ): self {
         $tab = new self(
             id: strtolower(preg_replace('/[^a-z0-9]+/i', '_', $label)),
             label: $label,
-            url: '',
+            url: $url ?? '',
         );
         $tab->icon($icon, $ios, $android);
         $tab->search = true;

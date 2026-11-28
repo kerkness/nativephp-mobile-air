@@ -199,17 +199,17 @@ class BottomNavItem extends Element
             unset($this->props['material_variant']);
         }
 
-        // Search-role tabs are iOS-owned (the floating Liquid Glass
-        // capsule's `.searchable` lives entirely on the iOS side; PHP
-        // doesn't host a destination for them). Skipping auto-navigate
-        // means tapping the capsule doesn't unmount the active screen
-        // — PHP state stays on Home (or whatever), and iOS handles the
-        // search UI locally with items injected from the active
-        // screen's `searchItems()`.
+        // A search-role tab without a URL is iOS-owned (the floating
+        // Liquid Glass capsule's `.searchable` lives entirely on the iOS
+        // side; PHP doesn't host a destination for it), and has no URL to
+        // navigate to: tapping the capsule doesn't unmount the active
+        // screen — PHP state stays on Home (or whatever), and iOS handles
+        // the search UI locally with items injected from the active
+        // screen's `searchItems()`. One with a URL (`Tab::search(url:)`)
+        // navigates like any tab, to its own history.
         if (
             ! empty($this->props['url'])
             && $this->pressMethod === null
-            && empty($this->props['search'])
         ) {
             // Tab taps should `replace` the current screen, not push onto
             // the stack. Otherwise tapping Chats → Friends → Profile builds
