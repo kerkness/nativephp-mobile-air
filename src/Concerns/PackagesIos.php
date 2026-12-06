@@ -292,6 +292,14 @@ trait PackagesIos
 
         $ipaPath = $ipaFiles[0];
 
+        // Xcode names the IPA after CFBundleName, the app's own name since setBundleName().
+        // Keep the name every caller looks for (the manual export's, testAppStoreUpload(), and
+        // build services that collect nativephp/ios/build/export/NativePHP.ipa).
+        $expected = $exportPath.'/NativePHP.ipa';
+        if ($ipaPath !== $expected && rename($ipaPath, $expected)) {
+            $ipaPath = $expected;
+        }
+
         if (! $this->verifyIpaCodeSignature($ipaPath)) {
             \Laravel\Prompts\error('IPA verification failed - unsigned executables detected');
 
@@ -1328,7 +1336,34 @@ trait PackagesIos
             return false;
         }
 
+        if (! $this->setBundleName($infoPlistPath)) {
+            return false;
+        }
+
         return true;
+    }
+
+    /**
+     * Give the packaged app its real name as CFBundleName.
+     *
+     * Xcode's generated Info.plist pins CFBundleName to PRODUCT_NAME ("NativePHP"). `native:run`
+     * corrects the built product (fixProductBundleName), but a packaged build never went through
+     * it, so system surfaces that read CFBundleName, most visibly the ASWebAuthenticationSession
+     * consent alert ("NativePHP" Wants to Use "site" to Sign In), introduced every App Store and
+     * TestFlight app as "NativePHP". The export re-signs the app, so the archive's plist can
+     * change here, as setExportCompliance() does.
+     */
+    protected function setBundleName(string $infoPlistPath): bool
+    {
+        $name = (string) config('app.name');
+
+        if ($name === '') {
+            return true;
+        }
+
+        $result = Process::run(['plutil', '-replace', 'CFBundleName', '-string', $name, $infoPlistPath]);
+
+        return $result->successful();
     }
 
     /**
