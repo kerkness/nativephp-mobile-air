@@ -903,7 +903,7 @@ class BuildIosAppCommand extends Command
     private function updateEntitlementsFile(): void
     {
 
-        $deeplinkHost = config('nativephp.deeplink_host');
+        $associatedDomains = $this->associatedDomainsEntitlement(config('nativephp.deeplink_host'));
         $pushNotificationsEnabled = config('nativephp.permissions.push_notifications', false);
         $nfcEnabled = config('nativephp.permissions.nfc', false);
 
@@ -921,12 +921,8 @@ class BuildIosAppCommand extends Command
 	<string>'.$apsEnvironment.'</string>';
 
             // Add associated domains if deeplink host is configured
-            if (! empty($deeplinkHost)) {
-                $entitlementsContent .= '
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:'.$deeplinkHost.'</string>
-	</array>';
+            if ($associatedDomains !== '') {
+                $entitlementsContent .= $associatedDomains;
             }
 
             // Add NFC entitlement if enabled (compatible format for iOS 18.2+)
@@ -950,12 +946,8 @@ class BuildIosAppCommand extends Command
 <plist version="1.0">
 <dict>';
 
-            if (! empty($deeplinkHost)) {
-                $entitlementsContent .= '
-	<key>com.apple.developer.associated-domains</key>
-	<array>
-		<string>applinks:'.$deeplinkHost.'</string>
-	</array>';
+            if ($associatedDomains !== '') {
+                $entitlementsContent .= $associatedDomains;
             }
 
             // Add NFC entitlement if enabled (compatible format for iOS 18.2+)
@@ -973,6 +965,25 @@ class BuildIosAppCommand extends Command
 
             file_put_contents($entitlementsFile, $entitlementsContent);
         }
+    }
+
+    /**
+     * The associated-domains entitlement for deeplink_host: one domain, or
+     * several separated by commas ("example.com,*.example.com"), each an
+     * `applinks:` entry. A wildcard covers subdomains only, so an app that
+     * wants both lists the bare domain too. Empty when no host is set.
+     */
+    private function associatedDomainsEntitlement(mixed $hosts): string
+    {
+        $hosts = array_values(array_filter(array_map('trim', explode(',', (string) $hosts))));
+
+        if ($hosts === []) {
+            return '';
+        }
+
+        $entries = implode('', array_map(fn (string $host) => "\n\t\t<string>applinks:".htmlspecialchars($host, ENT_XML1).'</string>', $hosts));
+
+        return "\n\t<key>com.apple.developer.associated-domains</key>\n\t<array>{$entries}\n\t</array>";
     }
 
     private function determineApsEnvironment(): string

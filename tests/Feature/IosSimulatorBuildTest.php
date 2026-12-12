@@ -110,6 +110,50 @@ class IosSimulatorBuildTest extends TestCase
     }
 
     /**
+     * An app that owns a domain and its subdomains lists both: a wildcard
+     * entry doesn't cover the bare domain. deeplink_host takes them comma
+     * separated, each its own applinks: entry.
+     */
+    public function test_several_deeplink_hosts_each_become_an_applinks_entry(): void
+    {
+        config(['nativephp.deeplink_host' => 'example.com, *.example.com']);
+        File::ensureDirectoryExists($this->testProjectPath.'/nativephp/ios/NativePHP');
+
+        $command = new BuildIosAppCommand;
+        $reflection = new ReflectionClass($command);
+        $reflection->getProperty('containerPath')->setValue($command, $this->testProjectPath.'/nativephp/ios/NativePHP/');
+        $reflection->getMethod('updateEntitlementsFile')->invoke($command);
+
+        $entitlements = File::get($this->testProjectPath.'/nativephp/ios/NativePHP/NativePHP.entitlements');
+        $plist = simplexml_load_string($entitlements);
+
+        $this->assertNotFalse($plist, 'The entitlements are valid XML');
+        $this->assertSame(
+            ['applinks:example.com', 'applinks:*.example.com'],
+            array_map('strval', $plist->xpath('//key[.="com.apple.developer.associated-domains"]/following-sibling::array[1]/string'))
+        );
+    }
+
+    /**
+     * Without a host, no associated-domains entitlement is written at all.
+     */
+    public function test_no_deeplink_host_writes_no_associated_domains(): void
+    {
+        config(['nativephp.deeplink_host' => null]);
+        File::ensureDirectoryExists($this->testProjectPath.'/nativephp/ios/NativePHP');
+
+        $command = new BuildIosAppCommand;
+        $reflection = new ReflectionClass($command);
+        $reflection->getProperty('containerPath')->setValue($command, $this->testProjectPath.'/nativephp/ios/NativePHP/');
+        $reflection->getMethod('updateEntitlementsFile')->invoke($command);
+
+        $this->assertStringNotContainsString(
+            'associated-domains',
+            File::get($this->testProjectPath.'/nativephp/ios/NativePHP/NativePHP.entitlements')
+        );
+    }
+
+    /**
      * CODE_SIGN_ENTITLEMENTS for each build configuration of the simulator
      * target, in the Xcode project `native:install ios` copies into an app.
      *
