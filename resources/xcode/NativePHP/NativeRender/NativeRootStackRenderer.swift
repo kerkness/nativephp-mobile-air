@@ -319,6 +319,9 @@ struct NativeRootStackRenderer: View {
         let showLabel = action.props.getBool("show_label") && !label.isEmpty
         let hasIcon = !action.props.getString("icon", default: "").isEmpty
         let image = action.props.getString("image", default: "")
+        // `color` on the action overrides the bar's text colour for it alone.
+        let colorArgb = action.props.getColor("color", default: 0)
+        let foreground = colorArgb == 0 ? textColor : Color(argb: colorArgb)
 
         if subItems.isEmpty {
             Button {
@@ -342,7 +345,7 @@ struct NativeRootStackRenderer: View {
                     }
                 }
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundColor(textColor)
+                .foregroundColor(foreground)
                 // Explicit dim: the hard-set foregroundColor above keeps
                 // SwiftUI's automatic disabled greying from showing.
                 .opacity(disabled ? 0.4 : 1)
@@ -394,7 +397,7 @@ struct NativeRootStackRenderer: View {
                     image: action.props.getString("image", default: "")
                 )
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundColor(textColor)
+                    .foregroundColor(foreground)
                     .opacity(disabled ? 0.4 : 1)
                     // same pill-sized hit region for
                     // the trailing actions (plain Button and Menu labels alike).

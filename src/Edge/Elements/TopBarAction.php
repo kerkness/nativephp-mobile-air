@@ -4,6 +4,7 @@ namespace Native\Mobile\Edge\Elements;
 
 use Native\Mobile\Edge\CallbackRegistry;
 use Native\Mobile\Edge\Element;
+use Native\Mobile\Edge\TailwindParser;
 use Native\Mobile\Icon\AndroidSymbol;
 use Native\Mobile\Icon\Icon;
 use Native\Mobile\Icon\IconResolver;
@@ -54,6 +55,12 @@ class TopBarAction extends Element
         // (e.g. `transition="slide_from_bottom"` for a modal-style push).
         if (isset($attrs['transition'])) {
             $this->urlTransition = (string) $attrs['transition'];
+        }
+
+        // The button's own colour, over the bar's text colour: a palette name,
+        // a special name or a CSS hex, as the other elements' colour props.
+        if (isset($attrs['color'])) {
+            $this->props['color'] = TailwindParser::resolveColorValue((string) $attrs['color']) ?? $attrs['color'];
         }
 
         $this->iosIcon = $attrs['ios-icon'] ?? $attrs['iosIcon'] ?? $attrs['ios'] ?? $this->iosIcon;
